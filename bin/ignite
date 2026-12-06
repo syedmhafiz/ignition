@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# shellcheck source-path=SCRIPTDIR
+# ignition (ignite) - macOS application launcher CLI entrypoint
+# Compatible with macOS built-in Bash 3.2+
+
+set -euo pipefail
+
+resolve_root_dir() {
+  local src="${BASH_SOURCE[0]}"
+  local dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    [[ "$src" != /* ]] && src="$dir/$src"
+  done
+  cd -P "$(dirname "$src")/.." && pwd
+}
+
+IGNITION_ROOT="$(resolve_root_dir)"
+
+# shellcheck source=../lib/core.sh
+. "$IGNITION_ROOT/lib/core.sh"
+# shellcheck source=../lib/macos.sh
+. "$IGNITION_ROOT/lib/macos.sh"
+
+run_command() {
+  local name="$1"
+  shift
+  # shellcheck disable=SC1090
+  . "$IGNITION_ROOT/lib/commands/${name}.sh"
+  "cmd_${name}" "$@"
+}
+
+main() {
+  if [ "$#" -eq 0 ]; then
+    usage
+    exit 0
+  fi
+
+  case "$1" in
+    help | -h | --help)
+      usage
+      return 0
+      ;;
+    version | -v | --version)
+      printf "ignite v%s\n" "$IGNITION_VERSION"
+      return 0
+      ;;
+    doctor)
+      shift
+      run_command doctor "$@"
+      return $?
+      ;;
+  esac
+
+  require_macos_deps
+
+  case "$1" in
+    init)
+      shift
+      run_command init "$@"
+      ;;
+    list | ls)
+      shift
+      run_command list "$@"
+      ;;
+    add)
+      shift
+      run_command add "$@"
+      ;;
+    remove | rm)
+      shift
+      run_command remove "$@"
+      ;;
+    status)
+      shift
+      run_command status "$@"
+      ;;
+    quit | stop)
+      shift
+      run_command quit "$@"
+      ;;
+    run)
+      shift
+      run_command launch "$@"
+      ;;
+    *)
+      run_command launch "$@"
+      ;;
+  esac
+}
+
+main "$@"
