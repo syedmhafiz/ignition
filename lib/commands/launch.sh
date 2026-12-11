@@ -58,7 +58,7 @@ cmd_launch() {
       if [ "$dry_run" -eq 1 ]; then
         printf "  %s[dry-run]%s open %s\n" "$C_YELLOW" "$C_RESET" "${open_args[*]}"
       else
-        if open "${open_args[@]}"; then
+        if open "${open_args[@]}" </dev/null; then
           printf "  %s[opened]%s  %s\n" "$C_GREEN" "$C_RESET" "$app"
         else
           printf "  %s[failed]%s  %s\n" "$C_RED" "$C_RESET" "$app" >&2

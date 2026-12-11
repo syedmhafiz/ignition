@@ -2,7 +2,7 @@
 # Shared constants, formatting, validation, and JSON config helpers.
 # shellcheck disable=SC2034
 
-IGNITION_VERSION="0.1.0"
+IGNITION_VERSION="0.1.1"
 CONFIG_FILE="${IGNITION_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/ignition/config.json}"
 RESERVED_KEYWORDS="init list ls add remove rm status quit stop doctor help version run"
 
@@ -149,13 +149,18 @@ ${C_BOLD}USAGE${C_RESET}
   ignite add <keyword> [app...]     Add app(s) to a new or existing profile
   ignite remove <keyword> [app...]  Remove app(s) from a profile, or delete profile
   ignite status [keyword]           Check running/stopped status of configured apps
-  ignite quit <keyword> [-y]        Gracefully quit running apps in a profile
+  ignite quit <keyword> [-y] [-f]   Quit running apps in a profile (-f to force)
   ignite doctor                     Validate dependencies, config, and app paths
 
 ${C_BOLD}LAUNCH OPTIONS${C_RESET}
   -b, --background                  Launch apps in background without stealing focus (open -g)
   -f, --force                       Open/focus apps even if already running
   -n, --dry-run                     Preview 'open' commands without launching apps
+
+${C_BOLD}QUIT OPTIONS${C_RESET}
+  -y, --yes                         Skip confirmation prompt
+  -f, --force                       Force terminate apps that stay open after graceful quit
+  -n, --dry-run                     Preview which running apps would be quit
 
 ${C_BOLD}CONFIG${C_RESET}
   ${CONFIG_FILE}

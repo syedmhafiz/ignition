@@ -46,21 +46,64 @@ cmd_remove() {
     [ -n "$app" ] && current_apps+=("$app")
   done < <(get_profile_apps "$kw")
 
+  local targets=()
+  local idx=1
+  while [ "$idx" -lt "${#args[@]}" ]; do
+    targets+=("${args[$idx]}")
+    idx=$((idx + 1))
+  done
+
+  if [ "${#targets[@]}" -gt 1 ]; then
+    local joined_target="${targets[*]}"
+    local app_check found_joined=0
+    for app_check in ${current_apps[@]+"${current_apps[@]}"}; do
+      if [ "$(to_lower "$app_check")" = "$(to_lower "${joined_target%.app}")" ]; then
+        found_joined=1
+        break
+      fi
+    done
+    if [ "$found_joined" -eq 0 ]; then
+      local resolved_joined
+      resolved_joined="$(resolve_app_path "$joined_target" || true)"
+      if [ -n "$resolved_joined" ]; then
+        joined_target="$(basename "$resolved_joined" .app)"
+        found_joined=1
+      fi
+    fi
+    if [ "$found_joined" -eq 1 ]; then
+      targets=("$joined_target")
+    fi
+  fi
+
+  local normalized_targets=()
+  local raw_target resolved_target stripped_target
+  for raw_target in "${targets[@]}"; do
+    raw_target="$(trim "${raw_target%.app}")"
+    resolved_target="$(resolve_app_path "$raw_target" || true)"
+    if [ -n "$resolved_target" ]; then
+      normalized_targets+=("$(basename "$resolved_target" .app)")
+    else
+      stripped_target="$(to_lower "$raw_target")"
+      case "$stripped_target" in
+        *" desktop") stripped_target="$(trim "${stripped_target% desktop}")" ;;
+        *" app") stripped_target="$(trim "${stripped_target% app}")" ;;
+      esac
+      normalized_targets+=("$stripped_target")
+    fi
+  done
+
   local remaining=()
   local removed_any=0
-  local idx target matched
+  local target matched
   for app in ${current_apps[@]+"${current_apps[@]}"}; do
     matched=0
-    idx=1
-    while [ "$idx" -lt "${#args[@]}" ]; do
-      target="${args[$idx]%.app}"
+    for target in "${normalized_targets[@]}"; do
       if [ "$(to_lower "$app")" = "$(to_lower "$target")" ]; then
         matched=1
         removed_any=1
         printf "  %s-%s %s\n" "$C_RED" "$C_RESET" "$app"
         break
       fi
-      idx=$((idx + 1))
     done
     [ "$matched" -eq 0 ] && remaining+=("$app")
   done
