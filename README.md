@@ -33,7 +33,7 @@ Igniting 'work'...
 - **Smart Fuzzy Discovery** — Type `vscode`, `chrome`, or `iterm` during `init` / `add`; Ignition scans `/Applications`, `~/Applications`, and `/System/Applications` (including symlinked Cryptexes/Cask apps like `Safari.app`).
 - **Already-Running Detection** — Uses native macOS `lsappinfo` bundle-ID checks (~2ms, zero TCC permission popups, works accurately with Electron apps) to skip apps that are already open.
 - **Background Mode (`-b`)** — Launch your stack via `open -g` without stealing focus from your terminal.
-- **Graceful Quit (`ignite quit`)** — Close all running apps in a profile cleanly when wrapping up.
+- **Verified Shutdown (`ignite quit`)** — Gracefully quits running apps (including split-bundle apps like Docker Desktop and background menu-bar helpers), waits to confirm exit, and supports `--force` (`-f`) for stubborn apps.
 - **Dotfile-Friendly JSON Config** — Human-editable `~/.config/ignition/config.json` that preserves symlinks (GNU Stow / chezmoi friendly).
 - **Portable macOS Bash 3.2** — Works out of the box with Apple's built-in `/bin/bash` and macOS tools.
 
@@ -79,7 +79,7 @@ rm -rf ~/.config/ignition   # optional: remove saved profiles
 | `ignite add <keyword> [app...]` | Add app(s) via CLI arguments or interactive prompt |
 | `ignite remove <keyword> [app...]` | Remove specific app(s) from a profile, or delete the profile (alias: `rm`) |
 | `ignite status [keyword]` | Show `[running]`, `[stopped]`, or `[missing]` state for configured apps |
-| `ignite quit <keyword> [-y]` | Gracefully quit running apps in a profile (alias: `stop`) |
+| `ignite quit <keyword> [-y] [-f]` | Gracefully quit running apps in a profile, or `-f` to force (alias: `stop`) |
 | `ignite doctor` | Validate macOS dependencies, JSON schema, and app paths on disk |
 
 ### Launch Flags
@@ -89,6 +89,14 @@ rm -rf ~/.config/ignition   # optional: remove saved profiles
 | `-b`, `--background` | Open apps in the background without stealing window focus (`open -g`) |
 | `-f`, `--force` | Open/focus apps even if they are already running |
 | `-n`, `--dry-run` | Print the `open` commands that would run without launching anything |
+
+### Quit Flags
+
+| Flag | Effect |
+| :--- | :--- |
+| `-y`, `--yes` | Skip confirmation prompt |
+| `-f`, `--force` | Force terminate apps that remain running after graceful quit |
+| `-n`, `--dry-run` | Print running apps that would be quit without closing anything |
 
 ### Examples
 

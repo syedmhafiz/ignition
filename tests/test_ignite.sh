@@ -5,7 +5,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 IGNITE="$SCRIPT_DIR/bin/ignite"
 
 TMP_ROOT="$(mktemp -d)"
-trap 'rm -rf "$TMP_ROOT"' EXIT
+SPAWNED_PIDS=()
+cleanup() {
+  local p
+  for p in ${SPAWNED_PIDS[@]+"${SPAWNED_PIDS[@]}"}; do
+    kill -KILL "$p" >/dev/null 2>&1 || true
+  done
+  rm -rf "$TMP_ROOT"
+}
+trap cleanup EXIT
 
 APPS_DIR="$TMP_ROOT/Applications"
 CRYPTEX_DIR="$TMP_ROOT/Cryptexes"
@@ -15,6 +23,8 @@ mkdir -p \
   "$APPS_DIR/Google Chrome.app/Contents" \
   "$APPS_DIR/Google Drive.app/Contents" \
   "$APPS_DIR/My [Dev] App.app/Contents" \
+  "$APPS_DIR/Docker.app/Contents/MacOS/Docker Desktop.app/Contents" \
+  "$APPS_DIR/iTerm.app/Contents" \
   "$APPS_DIR/Finder.app/Contents" \
   "$CRYPTEX_DIR/Safari.app/Contents"
 
@@ -40,6 +50,20 @@ make_plist "$APPS_DIR/Visual Studio Code.app" "com.microsoft.VSCode.fake"
 make_plist "$APPS_DIR/Google Chrome.app" "com.google.Chrome.fake"
 make_plist "$APPS_DIR/Google Drive.app" "com.google.drivefs.fake"
 make_plist "$APPS_DIR/My [Dev] App.app" "com.example.devapp.fake"
+make_plist "$APPS_DIR/Docker.app" "com.docker.docker.fake"
+make_plist "$APPS_DIR/Docker.app/Contents/MacOS/Docker Desktop.app" "com.electron.dockerdesktop.fake"
+cat >"$APPS_DIR/iTerm.app/Contents/Info.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>com.googlecode.iterm2.fake</string>
+  <key>CFBundleName</key>
+  <string>iTerm2</string>
+</dict>
+</plist>
+EOF
 make_plist "$CRYPTEX_DIR/Safari.app" "com.apple.Safari.fake"
 # Finder is always running on macOS — useful to verify [running] / [skip] detection
 make_plist "$APPS_DIR/Finder.app" "com.apple.finder"
@@ -137,7 +161,109 @@ ln -s "$IGNITE" "$TMP_ROOT/fake-bin/ignite"
 symlink_out="$(cd "$TMP_ROOT" && "$TMP_ROOT/fake-bin/ignite" version)"
 assert_contains "$symlink_out" "ignite v" "symlink resolves lib/ from outside directory"
 
-# 11. Invalid schema (string instead of array) caught by doctor
+# 11. Docker Desktop split-bundle fuzzy match (quoted & unquoted), CFBundleName fallback, and multi-app add
+printf '{"version":1,"profiles":{}}\n' >"$TMP_ROOT/dotfiles/config.json"
+dd_quoted="$("$IGNITE" add dev "docker desktop" </dev/null)"
+assert_contains "$dd_quoted" "+ Docker" "matches quoted 'docker desktop' to Docker.app"
+
+rm_dd="$("$IGNITE" remove dev docker desktop -y)"
+assert_contains "$rm_dd" "- Docker" "removes Docker via unquoted 'docker desktop'"
+
+dd_unquoted="$("$IGNITE" add dev docker desktop </dev/null)"
+assert_contains "$dd_unquoted" "+ Docker" "coalesces unquoted 'ignite add dev docker desktop' to Docker"
+
+iterm_out="$("$IGNITE" add dev iterm2 </dev/null)"
+assert_contains "$iterm_out" "+ iTerm" "matches CFBundleName iTerm2 to iTerm.app"
+
+multi_sep="$("$IGNITE" add dev Slack Safari </dev/null)"
+assert_contains "$multi_sep" "+ Slack" "adds multiple distinct apps (Slack)"
+assert_contains "$multi_sep" "+ Safari" "adds multiple distinct apps (Safari)"
+
+unquoted_vsc="$("$IGNITE" add dev visual studio code </dev/null)"
+assert_contains "$unquoted_vsc" "+ Visual Studio Code" "coalesces unquoted 3-word app name"
+
+# Manual "Docker Desktop" entry in config resolves cleanly to parent Docker.app
+printf '{"version":1,"profiles":{"manual":["Docker Desktop"]}}\n' >"$TMP_ROOT/dotfiles/config.json"
+manual_doc="$("$IGNITE" doctor)"
+assert_contains "$manual_doc" "manual -> Docker Desktop ($APPS_DIR/Docker.app)" "resolves nested app name in config to parent .app"
+
+# 12. Split-bundle running state (outer stopped, nested Contents/MacOS/*.app running)
+mkdir -p "$APPS_DIR/SplitSuite.app/Contents/MacOS/SplitSuite Desktop.app/Contents"
+make_plist "$APPS_DIR/SplitSuite.app" "com.example.splitsuite.outer.fake"
+make_plist "$APPS_DIR/SplitSuite.app/Contents/MacOS/SplitSuite Desktop.app" "com.apple.finder"
+"$IGNITE" add splitprof SplitSuite </dev/null >/dev/null
+split_status="$("$IGNITE" status splitprof)"
+assert_contains "$split_status" "[running] SplitSuite" "detects running nested Contents/MacOS/*.app bundle"
+
+# 13. Verified quit terminates background daemon + orphaned Contents/Frameworks helper
+export IGNITION_QUIT_WAIT_STEPS=2
+export IGNITION_QUIT_TERM_STEPS=3
+mkdir -p \
+  "$APPS_DIR/BgWorker.app/Contents/MacOS" \
+  "$APPS_DIR/BgWorker.app/Contents/Frameworks"
+make_plist "$APPS_DIR/BgWorker.app" "com.example.bgworker.fake"
+cp /bin/sleep "$APPS_DIR/BgWorker.app/Contents/MacOS/BgWorker"
+cp /bin/sleep "$APPS_DIR/BgWorker.app/Contents/Frameworks/BgWorker Helper"
+if command -v codesign >/dev/null 2>&1; then
+  codesign -s - -f "$APPS_DIR/BgWorker.app/Contents/MacOS/BgWorker" >/dev/null 2>&1
+  codesign -s - -f "$APPS_DIR/BgWorker.app/Contents/Frameworks/BgWorker Helper" >/dev/null 2>&1
+fi
+
+"$APPS_DIR/BgWorker.app/Contents/MacOS/BgWorker" 60 &
+bg_main_pid=$!
+SPAWNED_PIDS+=("$bg_main_pid")
+"$APPS_DIR/BgWorker.app/Contents/Frameworks/BgWorker Helper" 60 &
+bg_helper_pid=$!
+SPAWNED_PIDS+=("$bg_helper_pid")
+sleep 0.2
+
+"$IGNITE" add bgprof BgWorker </dev/null >/dev/null
+bg_status_before="$("$IGNITE" status bgprof)"
+assert_contains "$bg_status_before" "[running] BgWorker" "detects running background binary in Contents/MacOS"
+
+bg_quit_out="$("$IGNITE" quit bgprof -y)"
+assert_contains "$bg_quit_out" "[quit]    BgWorker" "quits background binary cleanly"
+
+bg_status_after="$("$IGNITE" status bgprof)"
+assert_contains "$bg_status_after" "[stopped] BgWorker" "verifies background binary is stopped immediately after quit"
+
+sleep 0.2
+if kill -0 "$bg_main_pid" 2>/dev/null || kill -0 "$bg_helper_pid" 2>/dev/null; then
+  printf "FAIL: expected both BgWorker main (%s) and helper (%s) PIDs to be terminated\n" "$bg_main_pid" "$bg_helper_pid" >&2
+  exit 1
+fi
+pass=$((pass + 1))
+
+# 14. Stubborn process ignoring SIGTERM reports [busy] without -f, and terminates with -f (--force)
+mkdir -p "$APPS_DIR/Stubborn.app/Contents/MacOS"
+make_plist "$APPS_DIR/Stubborn.app" "com.example.stubborn.fake"
+mkfifo "$TMP_ROOT/stubborn.fifo"
+cat >"$APPS_DIR/Stubborn.app/Contents/MacOS/Stubborn" <<EOF
+#!/bin/sh
+trap '' TERM
+exec 3<>"$TMP_ROOT/stubborn.fifo"
+read _ <&3
+EOF
+chmod +x "$APPS_DIR/Stubborn.app/Contents/MacOS/Stubborn"
+"$APPS_DIR/Stubborn.app/Contents/MacOS/Stubborn" &
+stub_pid=$!
+SPAWNED_PIDS+=("$stub_pid")
+sleep 0.2
+
+"$IGNITE" add stubprof Stubborn </dev/null >/dev/null
+busy_out="$("$IGNITE" quit stubprof -y 2>&1 || true)"
+assert_contains "$busy_out" "[busy]    Stubborn" "reports [busy] when app refuses graceful quit without -f"
+
+force_dry="$("$IGNITE" quit stubprof -f -n)"
+assert_contains "$force_dry" "[dry-run] force-quit Stubborn" "dry-run supports -f/--force"
+
+force_out="$("$IGNITE" quit stubprof -y -f)"
+assert_contains "$force_out" "[quit]    Stubborn" "force-quits stubborn app with -f"
+
+stub_status_after="$("$IGNITE" status stubprof)"
+assert_contains "$stub_status_after" "[stopped] Stubborn" "stubborn app is stopped after quit -f"
+
+# 15. Invalid schema (string instead of array) caught by doctor
 printf '{"version":1,"profiles":{"broken":"Slack"}}\n' >"$TMP_ROOT/dotfiles/config.json"
 bad_doc="$("$IGNITE" doctor 2>&1 || true)"
 assert_contains "$bad_doc" "invalid 'profiles' schema" "doctor catches non-array profile schema"

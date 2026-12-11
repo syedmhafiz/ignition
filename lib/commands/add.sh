@@ -23,8 +23,27 @@ cmd_add() {
   if [ "$#" -gt 0 ]; then
     local non_interactive=1
     [ -t 0 ] && non_interactive=0
+    local query_args=("$@")
+
+    if [ "$#" -gt 1 ]; then
+      local all_direct=1
+      local probe
+      for probe in "$@"; do
+        if ! resolve_app_path "$probe" >/dev/null 2>&1; then
+          all_direct=0
+          break
+        fi
+      done
+      if [ "$all_direct" -eq 0 ]; then
+        local joined="$*"
+        if [ -n "$(match_installed_apps "$joined" | head -n 1)" ]; then
+          query_args=("$joined")
+        fi
+      fi
+    fi
+
     local arg
-    for arg in "$@"; do
+    for arg in "${query_args[@]}"; do
       if resolve_app_interactive "$arg" "$non_interactive"; then
         dup=0
         for existing in ${current_apps[@]+"${current_apps[@]}"}; do
