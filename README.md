@@ -156,6 +156,17 @@ Apps are launched in the exact array order listed. You can edit this file direct
 
 ---
 
+## Security & Privacy
+
+Ignition is transparent, local-only Bash that you can audit in minutes:
+
+- **100% Offline & Zero Telemetry** — Makes zero network requests and collects no analytics or usage data.
+- **No `sudo` or System Modification** — Runs strictly under your user account (`ps -U "$(id -u)"`) and never touches root daemons, system files, or other users' processes.
+- **Minimal File Scope** — Reads only app bundle metadata (`Info.plist`) in `Applications` folders and `~/.config/ignition/config.json`. Never touches personal folders (`~/Documents`, `~/Desktop`), `~/Library`, or Keychain.
+- **No Invasive macOS Permissions** — Requires **no** Full Disk Access or Accessibility permissions. When running `ignite quit`, macOS may show a standard one-time *"Terminal wants to control \<App\>"* AppleEvents prompt.
+
+---
+
 ## Project Structure & Development
 
 ```text
